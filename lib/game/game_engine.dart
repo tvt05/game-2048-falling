@@ -33,6 +33,7 @@ class GameEngine {
 
   // Visual feedback state consumed by the 2D renderer
   Set<CellPos> lastMergedCells = <CellPos>{};
+  List<MergeBurst> lastMergeBursts = <MergeBurst>[];
   Set<CellPos> lastEliminatedCells = <CellPos>{};
   List<FloatingPopup> lastPopups = <FloatingPopup>[];
   int lastMaxCombo = 0;
@@ -83,6 +84,7 @@ class GameEngine {
 
   void _clearEffects() {
     lastMergedCells = <CellPos>{};
+    lastMergeBursts = <MergeBurst>[];
     lastEliminatedCells = <CellPos>{};
     lastPopups = <FloatingPopup>[];
     lastMaxCombo = 0;
@@ -428,7 +430,16 @@ class GameEngine {
     for (final m in matches) {
       board[m.row][m.col] = 0;
     }
-    board[r][c] = value << matches.length;
+    final newValue = value << matches.length;
+    board[r][c] = newValue;
+    lastMergeBursts.add(
+      MergeBurst(
+        target: CellPos(r, c),
+        sources: matches,
+        fromValue: value,
+        toValue: newValue,
+      ),
+    );
     return CellPos(r, c);
   }
 

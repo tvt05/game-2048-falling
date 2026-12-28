@@ -38,7 +38,7 @@ class _GameScreenState extends State<GameScreen>
     _engine = GameEngine();
     _popController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 360),
     )..addListener(() {
         if (mounted) setState(() {});
       });
@@ -179,7 +179,10 @@ class _GameScreenState extends State<GameScreen>
       return;
     }
 
-    setState(() => _engine.moveToColumn(col));
+    if (_engine.phase == GamePhase.falling) {
+      _engine.moveToColumn(col);
+      _handleHardDrop();
+    }
   }
 
   @override

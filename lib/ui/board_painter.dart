@@ -92,10 +92,10 @@ class BoardPainter extends CustomPainter {
 
         var scale = 1.0;
         if (isMerged && popProgress < 1.0) {
-          // 1.0 -> 1.18 -> 1.0
-          scale = popProgress < 0.5
-              ? 1.0 + 0.18 * (popProgress * 2)
-              : 1.18 - 0.18 * ((popProgress - 0.5) * 2);
+          // Punchy pop: 1.0 -> 1.32 -> 1.0
+          scale = popProgress < 0.38
+              ? 1.0 + 0.32 * (popProgress / 0.38)
+              : 1.32 - 0.32 * ((popProgress - 0.38) / 0.62);
         }
 
         _drawTile(
@@ -109,6 +109,51 @@ class BoardPainter extends CustomPainter {
               : (engine.powerUpMode == PowerUpMode.hammer
                   ? const Color(0xFFE53935)
                   : null),
+        );
+      }
+    }
+
+    // Layer 3.5: Merge converging ghosts, flash & shockwave ring
+    if (popProgress < 1.0 && engine.lastMergeBursts.isNotEmpty) {
+      for (final burst in engine.lastMergeBursts) {
+        final targetRect = _cellRect(
+          originX,
+          originY,
+          cellSize,
+          gap,
+          burst.target.row,
+          burst.target.col,
+        );
+
+        // Slide source tiles into target during first 40% of animation
+        if (popProgress < 0.40) {
+          final t = (popProgress / 0.40).clamp(0.0, 1.0);
+          for (final src in burst.sources) {
+            final srcRect =
+                _cellRect(originX, originY, cellSize, gap, src.row, src.col);
+            final lerped = Rect.lerp(srcRect, targetRect, t)!;
+            _drawTile(
+              canvas,
+              lerped,
+              burst.fromValue,
+              cellSize,
+              scale: 1.0 - 0.25 * t,
+              opacity: 1.0 - t,
+            );
+          }
+        }
+
+        // Expanding glowing ring around merged tile
+        final ringRadius = cellSize * (0.55 + 0.45 * popProgress);
+        final ringOpacity = (1.0 - popProgress).clamp(0.0, 1.0);
+        final ringColor = tileStyleForValue(burst.toValue).background;
+        canvas.drawCircle(
+          targetRect.center,
+          ringRadius,
+          Paint()
+            ..color = ringColor.withValues(alpha: ringOpacity * 0.7)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.0 * (1.0 - popProgress * 0.6),
         );
       }
     }
@@ -173,6 +218,7 @@ class BoardPainter extends CustomPainter {
     int value,
     double cellSize, {
     double scale = 1.0,
+    double opacity = 1.0,
     Color? highlightBorder,
   }) {
     final style = tileStyleForValue(value);
@@ -185,13 +231,16 @@ class BoardPainter extends CustomPainter {
     }
 
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(8));
-    canvas.drawRRect(rrect, Paint()..color = style.background);
+    canvas.drawRRect(
+      rrect,
+      Paint()..color = style.background.withValues(alpha: opacity),
+    );
 
     if (highlightBorder != null) {
       canvas.drawRRect(
         rrect,
         Paint()
-          ..color = highlightBorder
+          ..color = highlightBorder.withValues(alpha: opacity)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3,
       );
@@ -202,7 +251,7 @@ class BoardPainter extends CustomPainter {
       text: TextSpan(
         text: '$value',
         style: TextStyle(
-          color: style.text,
+          color: style.text.withValues(alpha: opacity),
           fontSize: fontSize,
           fontWeight: FontWeight.w800,
         ),

@@ -56,6 +56,20 @@ class FloatingPopup {
   });
 }
 
+class MergeBurst {
+  final CellPos target;
+  final List<CellPos> sources;
+  final int fromValue;
+  final int toValue;
+
+  const MergeBurst({
+    required this.target,
+    required this.sources,
+    required this.fromValue,
+    required this.toValue,
+  });
+}
+
 class GameSnapshot {
   final List<List<int>> board;
   final int score;
