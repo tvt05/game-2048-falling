@@ -1,0 +1,54 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate iOS Runner project
+        run: |
+          if [ ! -d "ios" ]; then
+            mkdir -p /tmp/ios_gen
+            flutter create --platforms=ios --project-name game_2048 --org com.game2048 /tmp/ios_gen
+            cp -R /tmp/ios_gen/ios ./ios
+            plutil -replace CFBundleDisplayName -string "2048 Drop" ios/Runner/Info.plist
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze & Run unit tests
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build iOS (no-codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/Runner.app
+          cd build/ipa
+          zip -r -y ../../Game-2048-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Game-2048-iOS-IPA
+          path: Game-2048-unsigned.ipa
+          retention-days: 30

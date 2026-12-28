@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "game-development": {
+      "commit": "6b20c3e73bbff7805b0c0b02d97aeec6c72c66ce",
+      "computedHash": "4609efe13a6053c7051f3e87571b9f9de76cac5e2d00acc0f0c45c4ce0932a58",
+      "ref": "main",
+      "skillPath": "skills/game-development/SKILL.md",
+      "source": "agent-skills-hub/agent-skills-hub",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
