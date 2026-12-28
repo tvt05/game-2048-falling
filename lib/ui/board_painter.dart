@@ -68,12 +68,12 @@ class BoardPainter extends CustomPainter {
         final style = tileStyleForValue(active.value);
         canvas.drawRRect(
           RRect.fromRectAndRadius(ghostRect, const Radius.circular(8)),
-          Paint()..color = style.background.withOpacity(0.28),
+          Paint()..color = style.background.withValues(alpha: 0.28),
         );
         canvas.drawRRect(
           RRect.fromRectAndRadius(ghostRect, const Radius.circular(8)),
           Paint()
-            ..color = style.background.withOpacity(0.75)
+            ..color = style.background.withValues(alpha: 0.75)
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2,
         );
@@ -134,7 +134,7 @@ class BoardPainter extends CustomPainter {
               color: (popup.isCombo
                       ? const Color(0xFFFF6F00)
                       : kDarkTextColor)
-                  .withOpacity(opacity),
+                  .withValues(alpha: opacity),
               fontSize: popup.isCombo ? 16 : 14,
               fontWeight: FontWeight.w800,
             ),

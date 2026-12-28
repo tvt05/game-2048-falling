@@ -555,7 +555,7 @@ class _GameScreenState extends State<GameScreen>
 
     return Container(
       decoration: BoxDecoration(
-        color: kPageBackground.withOpacity(0.84),
+        color: kPageBackground.withValues(alpha: 0.84),
         borderRadius: BorderRadius.circular(12),
       ),
       alignment: Alignment.center,
