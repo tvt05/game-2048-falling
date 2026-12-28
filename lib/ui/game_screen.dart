@@ -3,12 +3,17 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../game/game_constants.dart';
 import '../game/game_engine.dart';
 import '../game/game_models.dart';
+import '../services/audio_service.dart';
+import '../services/high_score_service.dart';
+import '../services/settings_service.dart';
 import 'board_painter.dart';
+import 'high_score_dialog.dart';
+import 'power_up_icons.dart';
+import 'settings_dialog.dart';
 
 class GameScreen extends StatefulWidget {
   const GameScreen({super.key});
@@ -19,7 +24,9 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const _bestScoreKey = 'falling_2048_best_score';
+  final HighScoreService _highScoreService = HighScoreService();
+  final SettingsService _settingsService = SettingsService();
+  final AudioService _audioService = AudioService();
 
   late final GameEngine _engine;
   late final AnimationController _popController;
@@ -31,11 +38,19 @@ class _GameScreenState extends State<GameScreen>
   double _dragAccumX = 0.0;
   double _dragAccumY = 0.0;
 
+  GameSettings _settings = const GameSettings();
+  List<HighScoreEntry> _highScores = const <HighScoreEntry>[];
+  int _bestTile = 2;
+  int _initialBestBeforeRun = 0;
+  bool _isNewBestThisRun = false;
+  late String _currentRunId;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _engine = GameEngine();
+    _currentRunId = DateTime.now().millisecondsSinceEpoch.toString();
     _popController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 360),
@@ -43,7 +58,7 @@ class _GameScreenState extends State<GameScreen>
         if (mounted) setState(() {});
       });
 
-    _loadBestScore();
+    _loadPersistedState();
     _restartGravityTimer();
   }
 
@@ -54,6 +69,7 @@ class _GameScreenState extends State<GameScreen>
     _bannerTimer?.cancel();
     _popController.dispose();
     _focusNode.dispose();
+    _audioService.dispose();
     super.dispose();
   }
 
@@ -61,23 +77,55 @@ class _GameScreenState extends State<GameScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
+      _audioService.pauseBgm();
       if (_engine.phase == GamePhase.falling) {
         setState(() => _engine.togglePause());
       }
+    } else if (state == AppLifecycleState.resumed) {
+      _audioService.resumeBgm();
     }
   }
 
-  Future<void> _loadBestScore() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getInt(_bestScoreKey) ?? 0;
-    if (mounted && saved > _engine.bestScore) {
-      setState(() => _engine.bestScore = saved);
+  Future<void> _loadPersistedState() async {
+    final bestScore = await _highScoreService.loadBestScore();
+    final bestTile = await _highScoreService.loadBestTile();
+    final highScores = await _highScoreService.loadHighScores();
+    final settings = await _settingsService.load();
+
+    if (!mounted) return;
+    setState(() {
+      if (bestScore > _engine.bestScore) {
+        _engine.bestScore = bestScore;
+      }
+      _initialBestBeforeRun = _engine.bestScore;
+      _bestTile = bestTile;
+      _highScores = highScores;
+      _settings = settings;
+    });
+
+    _audioService.updateSettings(
+      bgmEnabled: settings.bgmEnabled,
+      sfxEnabled: settings.sfxEnabled,
+    );
+    if (settings.bgmEnabled) {
+      _audioService.startBgm();
     }
   }
 
-  Future<void> _saveBestScore() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_bestScoreKey, _engine.bestScore);
+  Future<void> _recordCurrentRun() async {
+    if (_engine.score <= 0) return;
+    final updated = await _highScoreService.recordScore(
+      runId: _currentRunId,
+      score: _engine.score,
+      highestTile: _engine.highestTile,
+      level: _engine.level,
+    );
+    final bestTile = await _highScoreService.loadBestTile();
+    if (!mounted) return;
+    setState(() {
+      _highScores = updated;
+      _bestTile = bestTile;
+    });
   }
 
   void _restartGravityTimer() {
@@ -103,8 +151,38 @@ class _GameScreenState extends State<GameScreen>
     }
   }
 
-  void _afterResolution(int prevLevel) {
-    _saveBestScore();
+  bool get _hasBigMergeEffect {
+    final hasBigTile = _engine.lastMergeBursts.any((b) => b.toValue >= 128);
+    return _engine.lastMaxCombo >= 2 ||
+        _engine.lastEliminatedValue != null ||
+        hasBigTile;
+  }
+
+  void _afterResolution(int prevLevel, {bool fromPowerUp = false}) {
+    if (_engine.score > _initialBestBeforeRun && _engine.score > 0) {
+      _isNewBestThisRun = true;
+    }
+    _highScoreService.saveBestScore(_engine.bestScore);
+
+    final isBigMerge = _hasBigMergeEffect;
+    if (_engine.phase == GamePhase.gameOver) {
+      _audioService.playGameOver();
+    } else if (isBigMerge) {
+      _audioService.playBigMerge();
+    } else if (_engine.lastMergedCells.isNotEmpty) {
+      _audioService.playMerge();
+    } else if (!fromPowerUp) {
+      _audioService.playDrop();
+    }
+
+    if (_settings.vibrationEnabled && isBigMerge) {
+      HapticFeedback.heavyImpact();
+      if (_engine.lastEliminatedValue != null ||
+          _engine.lastMergeBursts.any((b) => b.toValue >= 512)) {
+        HapticFeedback.vibrate();
+      }
+    }
+
     if (_engine.lastMergedCells.isNotEmpty || _engine.lastPopups.isNotEmpty) {
       _popController.forward(from: 0.0);
     }
@@ -115,6 +193,9 @@ class _GameScreenState extends State<GameScreen>
     }
     if (_engine.level != prevLevel) {
       _restartGravityTimer();
+    }
+    if (_engine.phase == GamePhase.gameOver || _engine.phase == GamePhase.won) {
+      _recordCurrentRun();
     }
     setState(() {});
   }
@@ -131,6 +212,79 @@ class _GameScreenState extends State<GameScreen>
     final prevLevel = _engine.level;
     _engine.hardDrop();
     _afterResolution(prevLevel);
+  }
+
+  Future<void> _startNewGame() async {
+    if (_engine.score > 0) {
+      await _recordCurrentRun();
+    }
+    if (!mounted) return;
+    setState(() {
+      _currentRunId = DateTime.now().millisecondsSinceEpoch.toString();
+      _initialBestBeforeRun = _engine.bestScore;
+      _isNewBestThisRun = false;
+      _engine.newGame();
+      _restartGravityTimer();
+    });
+  }
+
+  Future<void> _openHighScoresDialog() async {
+    final wasFalling = _engine.phase == GamePhase.falling;
+    if (wasFalling) {
+      setState(() => _engine.togglePause());
+    }
+    if (_engine.score > 0) {
+      await _recordCurrentRun();
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => HighScoreDialog(
+        bestScore: _engine.bestScore,
+        bestTile: _bestTile,
+        entries: _highScores,
+        onClear: () async {
+          await _highScoreService.clearHighScores();
+          if (!mounted) return;
+          setState(() {
+            _highScores = const <HighScoreEntry>[];
+            _engine.bestScore = 0;
+            _initialBestBeforeRun = 0;
+            _bestTile = 2;
+            _isNewBestThisRun = false;
+          });
+        },
+      ),
+    );
+    if (wasFalling && mounted && _engine.phase == GamePhase.paused) {
+      setState(() => _engine.togglePause());
+    }
+  }
+
+  Future<void> _openSettingsDialog() async {
+    final wasFalling = _engine.phase == GamePhase.falling;
+    if (wasFalling) {
+      setState(() => _engine.togglePause());
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => SettingsDialog(
+        initialSettings: _settings,
+        onSettingsChanged: (next) {
+          setState(() => _settings = next);
+          _settingsService.save(next);
+          _audioService.updateSettings(
+            bgmEnabled: next.bgmEnabled,
+            sfxEnabled: next.sfxEnabled,
+          );
+        },
+        onNewGame: _startNewGame,
+      ),
+    );
+    if (wasFalling && mounted && _engine.phase == GamePhase.paused) {
+      setState(() => _engine.togglePause());
+    }
   }
 
   void _handleKeyEvent(KeyEvent event) {
@@ -172,7 +326,8 @@ class _GameScreenState extends State<GameScreen>
     if (_engine.powerUpMode != PowerUpMode.none) {
       final prevLevel = _engine.level;
       if (_engine.handleCellTap(row, col)) {
-        _afterResolution(prevLevel);
+        _audioService.playPowerUp();
+        _afterResolution(prevLevel, fromPowerUp: true);
       } else {
         setState(() {});
       }
@@ -187,11 +342,12 @@ class _GameScreenState extends State<GameScreen>
 
   @override
   Widget build(BuildContext context) {
-    final shakeOffset = (_engine.lastMaxCombo >= 3 ||
-            (_engine.lastEliminatedValue != null)) &&
-        _popController.isAnimating
-        ? sin(_popController.value * pi * 6) * 3.5 * (1 - _popController.value)
-        : 0.0;
+    final shakeOffset =
+        _settings.vibrationEnabled && _hasBigMergeEffect && _popController.isAnimating
+            ? sin(_popController.value * pi * 6) *
+                3.5 *
+                (1 - _popController.value)
+            : 0.0;
 
     return KeyboardListener(
       focusNode: _focusNode,
@@ -302,105 +458,175 @@ class _GameScreenState extends State<GameScreen>
 
   Widget _buildHeader() {
     final nextStyle = tileStyleForValue(_engine.nextValue);
-    return Row(
+    return Column(
       children: [
-        const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        Row(
           children: [
-            Text(
-              '2048 DROP',
-              style: TextStyle(
-                color: kDarkTextColor,
-                fontSize: 24,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 0.5,
-              ),
-            ),
-            Text(
-              'Xếp hình & Gộp số',
-              style: TextStyle(
-                color: Color(0xFF8F7A66),
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const Spacer(),
-        _statBox('SCORE', '${_engine.score}'),
-        const SizedBox(width: 6),
-        _statBox('BEST', '${_engine.bestScore}'),
-        const SizedBox(width: 6),
-        _statBox('LV', '${_engine.level}'),
-        const SizedBox(width: 8),
-        GestureDetector(
-          onTap: () => setState(() => _engine.holdOrSwapNext()),
-          child: Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              color: kBoardBackground,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            padding: const EdgeInsets.all(4),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'NEXT',
+                Text(
+                  '2048 DROP',
                   style: TextStyle(
-                    color: Color(0xFFEEE4DA),
-                    fontSize: 9,
-                    fontWeight: FontWeight.w700,
+                    color: kDarkTextColor,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Expanded(
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: nextStyle.background,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      '${_engine.nextValue}',
-                      style: TextStyle(
-                        color: nextStyle.text,
-                        fontSize: 15 * nextStyle.fontScale,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
+                Text(
+                  'Xếp hình & Gộp số',
+                  style: TextStyle(
+                    color: Color(0xFF8F7A66),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],
             ),
-          ),
+            const Spacer(),
+            _headerIconButton(
+              icon: Icons.emoji_events_rounded,
+              color: const Color(0xFFEDC22E),
+              tooltip: 'Bảng xếp hạng',
+              onTap: _openHighScoresDialog,
+            ),
+            const SizedBox(width: 8),
+            _headerIconButton(
+              icon: Icons.settings_rounded,
+              color: const Color(0xFF8F7A66),
+              tooltip: 'Cài đặt',
+              onTap: _openSettingsDialog,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: _statBox('SCORE', '${_engine.score}')),
+            const SizedBox(width: 6),
+            Expanded(
+              child: GestureDetector(
+                onTap: _openHighScoresDialog,
+                child: _statBox(
+                  'BEST',
+                  '${_engine.bestScore}',
+                  highlight: _isNewBestThisRun,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            _statBox('LV', '${_engine.level}', minWidth: 50),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: () {
+                if (_engine.holdOrSwapNext()) {
+                  _audioService.playPowerUp();
+                  setState(() {});
+                }
+              },
+              child: Container(
+                width: 58,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: kBoardBackground,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: const EdgeInsets.all(4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text(
+                      'NEXT',
+                      style: TextStyle(
+                        color: Color(0xFFEEE4DA),
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Expanded(
+                      child: Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: nextStyle.background,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          '${_engine.nextValue}',
+                          style: TextStyle(
+                            color: nextStyle.text,
+                            fontSize: 14 * nextStyle.fontScale,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _statBox(String label, String value) {
+  Widget _headerIconButton({
+    required IconData icon,
+    required Color color,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: color,
+        borderRadius: BorderRadius.circular(10),
+        elevation: 1,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(icon, color: Colors.white, size: 21),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _statBox(
+    String label,
+    String value, {
+    double minWidth = 64,
+    bool highlight = false,
+  }) {
     return Container(
-      constraints: const BoxConstraints(minWidth: 56),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      constraints: BoxConstraints(minWidth: minWidth),
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: kBoardBackground,
+        color: highlight ? const Color(0xFFD9A726) : kBoardBackground,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
             label,
             style: const TextStyle(
               color: Color(0xFFEEE4DA),
-              fontSize: 10,
+              fontSize: 9.5,
               fontWeight: FontWeight.w700,
             ),
           ),
           Text(
             value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 15,
@@ -452,51 +678,87 @@ class _GameScreenState extends State<GameScreen>
 
   Widget _buildPowerUpBar() {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        _actionButton(
-          icon: Icons.undo_rounded,
-          label: 'Undo',
-          badge: '${_engine.undoCount}',
-          enabled: _engine.canUndo,
-          onTap: () => setState(() => _engine.undo()),
+        Expanded(
+          child: _actionButton(
+            iconType: PowerUpIconType.undo,
+            label: 'Undo',
+            badge: '${_engine.undoCount}',
+            baseColor: const Color(0xFF8F7A66),
+            accentColor: const Color(0xFFEDC22E),
+            enabled: _engine.canUndo,
+            onTap: () {
+              if (_engine.undo()) {
+                _audioService.playPowerUp();
+                setState(() {});
+              }
+            },
+          ),
         ),
-        _actionButton(
-          icon: Icons.swap_horiz_rounded,
-          label: 'Swap',
-          badge: '${_engine.swapCount}',
-          active: _engine.powerUpMode == PowerUpMode.swapFirst ||
-              _engine.powerUpMode == PowerUpMode.swapSecond,
-          enabled: _engine.swapCount > 0,
-          onTap: () => setState(() => _engine.activateSwapMode()),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _actionButton(
+            iconType: PowerUpIconType.swap,
+            label: 'Swap',
+            badge: '${_engine.swapCount}',
+            baseColor: const Color(0xFF5C9EAD),
+            accentColor: const Color(0xFFFFE082),
+            active: _engine.powerUpMode == PowerUpMode.swapFirst ||
+                _engine.powerUpMode == PowerUpMode.swapSecond,
+            enabled: _engine.swapCount > 0,
+            onTap: () {
+              _audioService.playPowerUp();
+              setState(() => _engine.activateSwapMode());
+            },
+          ),
         ),
-        _actionButton(
-          icon: Icons.gavel_rounded,
-          label: 'Hammer',
-          badge: '${_engine.hammerCount}',
-          active: _engine.powerUpMode == PowerUpMode.hammer,
-          enabled: _engine.hammerCount > 0,
-          onTap: () => setState(() => _engine.activateHammerMode()),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _actionButton(
+            iconType: PowerUpIconType.hammer,
+            label: 'Hammer',
+            badge: '${_engine.hammerCount}',
+            baseColor: const Color(0xFFE07A5F),
+            accentColor: const Color(0xFFFFE082),
+            active: _engine.powerUpMode == PowerUpMode.hammer,
+            enabled: _engine.hammerCount > 0,
+            onTap: () {
+              _audioService.playPowerUp();
+              setState(() => _engine.activateHammerMode());
+            },
+          ),
         ),
-        _actionButton(
-          icon: Icons.vertical_align_bottom_rounded,
-          label: 'Drop',
-          onTap: _handleHardDrop,
+        const SizedBox(width: 8),
+        Expanded(
+          child: _actionButton(
+            iconType: PowerUpIconType.drop,
+            label: 'Drop',
+            baseColor: const Color(0xFF776E65),
+            accentColor: const Color(0xFFEDC22E),
+            onTap: _handleHardDrop,
+          ),
         ),
-        _actionButton(
-          icon: _engine.phase == GamePhase.paused
-              ? Icons.play_arrow_rounded
-              : Icons.pause_rounded,
-          label: _engine.phase == GamePhase.paused ? 'Play' : 'Pause',
-          onTap: () => setState(() => _engine.togglePause()),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _actionButton(
+            iconType: _engine.phase == GamePhase.paused
+                ? PowerUpIconType.play
+                : PowerUpIconType.pause,
+            label: _engine.phase == GamePhase.paused ? 'Play' : 'Pause',
+            baseColor: const Color(0xFF8F7A66),
+            accentColor: const Color(0xFFEDC22E),
+            onTap: () => setState(() => _engine.togglePause()),
+          ),
         ),
       ],
     );
   }
 
   Widget _actionButton({
-    required IconData icon,
+    required PowerUpIconType iconType,
     required String label,
+    required Color baseColor,
+    required Color accentColor,
     String? badge,
     bool active = false,
     bool enabled = true,
@@ -504,47 +766,89 @@ class _GameScreenState extends State<GameScreen>
   }) {
     final bg = active
         ? const Color(0xFFF65E3B)
-        : (enabled ? const Color(0xFF8F7A66) : const Color(0xFFCDC1B4));
+        : (enabled ? baseColor : const Color(0xFFCDC1B4));
+    final shadowColor = active
+        ? const Color(0xFFB73B1F)
+        : (enabled
+            ? Color.lerp(baseColor, Colors.black, 0.28)!
+            : const Color(0xFFB5A99C));
+
     return GestureDetector(
       onTap: enabled ? onTap : null,
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 58, minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, color: Colors.white, size: 18),
-                if (badge != null) ...[
-                  const SizedBox(width: 3),
-                  Text(
-                    badge,
-                    style: const TextStyle(
-                      color: Color(0xFFEEE4DA),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            height: 56,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(13),
+              border: active
+                  ? Border.all(color: const Color(0xFFFFE082), width: 2)
+                  : null,
+              boxShadow: [
+                BoxShadow(
+                  color: shadowColor,
+                  offset: const Offset(0, 3.5),
+                  blurRadius: 0,
+                ),
               ],
             ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                PowerUpIcon(
+                  type: iconType,
+                  size: 24,
+                  color: enabled
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.65),
+                  accentColor: enabled
+                      ? accentColor
+                      : Colors.white.withValues(alpha: 0.5),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: enabled
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.7),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (badge != null)
+            Positioned(
+              top: -5,
+              right: -3,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: enabled
+                      ? const Color(0xFF3C3A32)
+                      : const Color(0xFF9E9489),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: kPageBackground, width: 1.5),
+                ),
+                child: Text(
+                  badge,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -558,10 +862,11 @@ class _GameScreenState extends State<GameScreen>
 
     return Container(
       decoration: BoxDecoration(
-        color: kPageBackground.withValues(alpha: 0.84),
+        color: kPageBackground.withValues(alpha: 0.88),
         borderRadius: BorderRadius.circular(12),
       ),
       alignment: Alignment.center,
+      padding: const EdgeInsets.all(20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -573,9 +878,41 @@ class _GameScreenState extends State<GameScreen>
               fontWeight: FontWeight.w900,
             ),
           ),
-          const SizedBox(height: 16),
+          if (!isPaused) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Điểm: ${_engine.score}  •  Kỷ lục: ${_engine.bestScore}',
+              style: const TextStyle(
+                color: Color(0xFF8F7A66),
+                fontSize: 15,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            if (_isNewBestThisRun) ...[
+              const SizedBox(height: 6),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEDC22E),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'KỶ LỤC MỚI!',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ],
+          ],
+          const SizedBox(height: 18),
           Wrap(
             spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.center,
             children: [
               if (isPaused)
                 ElevatedButton(
@@ -592,13 +929,13 @@ class _GameScreenState extends State<GameScreen>
                   onPressed: () => setState(() => _engine.undo()),
                   child: const Text('Undo'),
                 ),
+              if (isPaused)
+                OutlinedButton(
+                  onPressed: _openSettingsDialog,
+                  child: const Text('Cài đặt'),
+                ),
               ElevatedButton(
-                onPressed: () {
-                  setState(() {
-                    _engine.newGame();
-                    _restartGravityTimer();
-                  });
-                },
+                onPressed: _startNewGame,
                 child: const Text('Ván mới'),
               ),
             ],
