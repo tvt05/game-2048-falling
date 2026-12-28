@@ -31,6 +31,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Generate iOS App Icon
+        run: dart run flutter_launcher_icons
+
       - name: Analyze & Run unit tests
         run: |
           flutter analyze --no-fatal-infos
