@@ -64,8 +64,15 @@ Khi người chơi gộp khối đạt đến một **mốc giá trị cố đ�
 | **4096** | `16` | `32, 64, 128` |
 
 ### 2.6. Tốc độ rơi & Cấp độ (Gravity Scaling)
-- Thời gian mỗi bước rơi tự động (Gravity Interval) giảm dần theo `Level` hoặc `Score`:
-  - Ví dụ: Level 1 rơi `1 ô / 800ms`, tăng dần độ khó lên `1 ô / 300ms` ở các Level cao.
+- **Nguyên tắc cân bằng nhịp độ (Pacing):** Ở dòng game kết hợp tư duy chiến thuật như 2048 rơi tự do, giai đoạn mở màn cần nhịp rơi đủ chậm để người chơi quan sát lưới `5 × 8`, đọc ô `NEXT` và tính toán chuỗi gộp (cascade), đồng thời vẫn cho phép dùng **Hard Drop** (chạm cột / vuốt xuống / `Space`) để thả nhanh theo ý muốn.
+- **Tăng tốc theo 2 yếu tố (`Level` hoặc `Số lớn nhất - Max Tile`):**
+  - **Khởi điểm (Level 1, Max Tile ≤ 8):** Nhịp rơi tự động là **`1350 ms / ô`** (~10.8 giây cho toàn bộ chiều cao 8 hàng).
+  - **Lên Level:** Mỗi `2000` điểm tăng 1 Level (`level = 1 + score ~/ 2000`), tăng tốc độ rơi.
+  - **Đạt số Max mới (`highestTile`):** Mỗi lần tạo được mốc khối lớn nhất mới từ `16` trở lên (`16, 32, 64, 128, 256, 512, 1024, 2048, ...`) cũng làm tăng bậc tốc độ (`tileTier`).
+  - **Đường cong suy giảm mượt (Exponential Decay Curve):**
+    $$\text{effectiveTier} = (\text{level} - 1) + \text{tileTier}(\text{highestTile})$$
+    $$\text{intervalMs} = \text{clamp}\left(360 + (1350 - 360) \times 0.915^{\text{effectiveTier}},\; 360,\; 1350\right)$$
+  - Nhờ đường cong tiệm cận này, tốc độ tăng rõ rệt mỗi khi lên Level hoặc phá kỷ lục khối lớn nhất mới nhưng không gây "sốc tốc độ" ở giai đoạn cao (`360 ms / ô` là ngưỡng tối đa).
 
 ### 2.7. Điều kiện Thắng & Thua
 - **Thắng (Win):** Tạo được khối có giá trị **`2048`** lần đầu tiên. Hiển thị thông báo chúc mừng và cho phép chọn **"Chơi tiếp" (Endless Mode)** để chinh phục `4096`, `8192`...

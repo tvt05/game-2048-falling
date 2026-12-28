@@ -37,6 +37,7 @@ class _GameScreenState extends State<GameScreen>
   String? _milestoneBanner;
   double _dragAccumX = 0.0;
   double _dragAccumY = 0.0;
+  int _activeGravityMs = kBaseGravityIntervalMs;
 
   GameSettings _settings = const GameSettings();
   List<HighScoreEntry> _highScores = const <HighScoreEntry>[];
@@ -130,9 +131,9 @@ class _GameScreenState extends State<GameScreen>
 
   void _restartGravityTimer() {
     _gravityTimer?.cancel();
-    final intervalMs = gravityIntervalMsForLevel(_engine.level);
+    _activeGravityMs = _engine.currentGravityIntervalMs;
     _gravityTimer = Timer.periodic(
-      Duration(milliseconds: intervalMs),
+      Duration(milliseconds: _activeGravityMs),
       (_) => _onGravityTick(),
     );
   }
@@ -142,10 +143,9 @@ class _GameScreenState extends State<GameScreen>
         _engine.powerUpMode != PowerUpMode.none) {
       return;
     }
-    final prevLevel = _engine.level;
     final landed = _engine.tickGravity();
     if (landed) {
-      _afterResolution(prevLevel);
+      _afterResolution();
     } else {
       setState(() {});
     }
@@ -158,7 +158,7 @@ class _GameScreenState extends State<GameScreen>
         hasBigTile;
   }
 
-  void _afterResolution(int prevLevel, {bool fromPowerUp = false}) {
+  void _afterResolution({bool fromPowerUp = false}) {
     if (_engine.score > _initialBestBeforeRun && _engine.score > 0) {
       _isNewBestThisRun = true;
     }
@@ -191,7 +191,7 @@ class _GameScreenState extends State<GameScreen>
         'Đạt mốc mới! Đã xóa toàn bộ khối ${_engine.lastEliminatedValue}',
       );
     }
-    if (_engine.level != prevLevel) {
+    if (_engine.currentGravityIntervalMs != _activeGravityMs) {
       _restartGravityTimer();
     }
     if (_engine.phase == GamePhase.gameOver || _engine.phase == GamePhase.won) {
@@ -209,9 +209,8 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _handleHardDrop() {
-    final prevLevel = _engine.level;
     _engine.hardDrop();
-    _afterResolution(prevLevel);
+    _afterResolution();
   }
 
   Future<void> _startNewGame() async {
@@ -324,10 +323,9 @@ class _GameScreenState extends State<GameScreen>
     final row = (dy / (cellSize + gap)).floor().clamp(0, kGridRows - 1);
 
     if (_engine.powerUpMode != PowerUpMode.none) {
-      final prevLevel = _engine.level;
       if (_engine.handleCellTap(row, col)) {
         _audioService.playPowerUp();
-        _afterResolution(prevLevel, fromPowerUp: true);
+        _afterResolution(fromPowerUp: true);
       } else {
         setState(() {});
       }

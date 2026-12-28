@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 const int kGridCols = 5;
@@ -85,7 +87,30 @@ TileStyle tileStyleForValue(int value) {
   }
 }
 
-int gravityIntervalMsForLevel(int level) {
-  final ms = 820 - (level - 1) * 55;
-  return ms.clamp(260, 820);
+const int kBaseGravityIntervalMs = 1350;
+const int kMinGravityIntervalMs = 360;
+
+int tileSpeedTier(int highestTile) {
+  if (highestTile <= 8) return 0;
+  var tier = 0;
+  var value = 16;
+  while (value <= highestTile) {
+    tier++;
+    value *= 2;
+  }
+  return tier;
+}
+
+int gravityIntervalMsFor({
+  required int level,
+  required int highestTile,
+}) {
+  final levelTier = (level - 1).clamp(0, 100);
+  final effectiveTier = levelTier + tileSpeedTier(highestTile);
+  if (effectiveTier <= 0) return kBaseGravityIntervalMs;
+
+  final span = kBaseGravityIntervalMs - kMinGravityIntervalMs;
+  final ms =
+      kMinGravityIntervalMs + (span * math.pow(0.915, effectiveTier)).round();
+  return ms.clamp(kMinGravityIntervalMs, kBaseGravityIntervalMs);
 }

@@ -484,6 +484,11 @@ class GameEngine {
     }
   }
 
+  int get currentGravityIntervalMs => gravityIntervalMsFor(
+        level: level,
+        highestTile: highestTile,
+      );
+
   void _updateProgression() {
     var maxVal = 2;
     for (var r = 0; r < kGridRows; r++) {
@@ -492,7 +497,7 @@ class GameEngine {
       }
     }
     highestTile = maxVal;
-    level = 1 + (score ~/ 1500);
+    level = 1 + (score ~/ 2000);
   }
 
   void _spawnNextActiveTile() {

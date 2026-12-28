@@ -82,5 +82,22 @@ void main() {
       expect(engine.board[kGridRows - 1][2], 2);
       expect(engine.score, 0);
     });
+
+    test('gravity starts gentle and speeds up on new max tile or level up', () {
+      final engine = GameEngine(random: Random(11));
+      expect(engine.currentGravityIntervalMs, kBaseGravityIntervalMs);
+      expect(gravityIntervalMsFor(level: 1, highestTile: 8),
+          kBaseGravityIntervalMs);
+
+      final atTile16 = gravityIntervalMsFor(level: 1, highestTile: 16);
+      final atTile64 = gravityIntervalMsFor(level: 1, highestTile: 64);
+      final atLevel2 = gravityIntervalMsFor(level: 2, highestTile: 8);
+      final atHighTier = gravityIntervalMsFor(level: 15, highestTile: 4096);
+
+      expect(atTile16, lessThan(kBaseGravityIntervalMs));
+      expect(atTile64, lessThan(atTile16));
+      expect(atLevel2, lessThan(kBaseGravityIntervalMs));
+      expect(atHighTier, greaterThanOrEqualTo(kMinGravityIntervalMs));
+    });
   });
 }
