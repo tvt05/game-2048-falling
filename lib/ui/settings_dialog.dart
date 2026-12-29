@@ -105,6 +105,16 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 value: _settings.sfxEnabled,
                 onChanged: (v) => _update(_settings.copyWith(sfxEnabled: v)),
               ),
+              const SizedBox(height: 10),
+              _buildToggleTile(
+                icon: Icons.speed_rounded,
+                iconBg: const Color(0xFF81B29A),
+                title: 'Tăng tốc độ theo level',
+                subtitle: 'Khối rơi nhanh dần khi lên cấp hoặc đạt ô lớn',
+                value: _settings.speedScalingEnabled,
+                onChanged: (v) =>
+                    _update(_settings.copyWith(speedScalingEnabled: v)),
+              ),
               const SizedBox(height: 16),
               Row(
                 children: [

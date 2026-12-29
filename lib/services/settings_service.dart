@@ -4,22 +4,26 @@ class GameSettings {
   final bool vibrationEnabled;
   final bool bgmEnabled;
   final bool sfxEnabled;
+  final bool speedScalingEnabled;
 
   const GameSettings({
     this.vibrationEnabled = true,
     this.bgmEnabled = true,
     this.sfxEnabled = true,
+    this.speedScalingEnabled = true,
   });
 
   GameSettings copyWith({
     bool? vibrationEnabled,
     bool? bgmEnabled,
     bool? sfxEnabled,
+    bool? speedScalingEnabled,
   }) {
     return GameSettings(
       vibrationEnabled: vibrationEnabled ?? this.vibrationEnabled,
       bgmEnabled: bgmEnabled ?? this.bgmEnabled,
       sfxEnabled: sfxEnabled ?? this.sfxEnabled,
+      speedScalingEnabled: speedScalingEnabled ?? this.speedScalingEnabled,
     );
   }
 }
@@ -28,6 +32,7 @@ class SettingsService {
   static const String _vibrationKey = 'falling_2048_vibration_enabled';
   static const String _bgmKey = 'falling_2048_bgm_enabled';
   static const String _sfxKey = 'falling_2048_sfx_enabled';
+  static const String _speedScalingKey = 'falling_2048_speed_scaling_enabled';
 
   Future<GameSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -35,6 +40,7 @@ class SettingsService {
       vibrationEnabled: prefs.getBool(_vibrationKey) ?? true,
       bgmEnabled: prefs.getBool(_bgmKey) ?? true,
       sfxEnabled: prefs.getBool(_sfxKey) ?? true,
+      speedScalingEnabled: prefs.getBool(_speedScalingKey) ?? true,
     );
   }
 
@@ -43,5 +49,6 @@ class SettingsService {
     await prefs.setBool(_vibrationKey, settings.vibrationEnabled);
     await prefs.setBool(_bgmKey, settings.bgmEnabled);
     await prefs.setBool(_sfxKey, settings.sfxEnabled);
+    await prefs.setBool(_speedScalingKey, settings.speedScalingEnabled);
   }
 }

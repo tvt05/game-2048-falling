@@ -69,15 +69,21 @@ void main() {
       expect(defaults.vibrationEnabled, isTrue);
       expect(defaults.bgmEnabled, isTrue);
       expect(defaults.sfxEnabled, isTrue);
+      expect(defaults.speedScalingEnabled, isTrue);
 
       await service.save(
-        defaults.copyWith(vibrationEnabled: false, bgmEnabled: false),
+        defaults.copyWith(
+          vibrationEnabled: false,
+          bgmEnabled: false,
+          speedScalingEnabled: false,
+        ),
       );
       final reloaded = await service.load();
 
       expect(reloaded.vibrationEnabled, isFalse);
       expect(reloaded.bgmEnabled, isFalse);
       expect(reloaded.sfxEnabled, isTrue);
+      expect(reloaded.speedScalingEnabled, isFalse);
     });
   });
 }

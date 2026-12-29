@@ -111,6 +111,9 @@ class _GameScreenState extends State<GameScreen>
     if (settings.bgmEnabled) {
       _audioService.startBgm();
     }
+    if (_desiredGravityIntervalMs != _activeGravityMs) {
+      _restartGravityTimer();
+    }
   }
 
   Future<void> _recordCurrentRun() async {
@@ -129,9 +132,13 @@ class _GameScreenState extends State<GameScreen>
     });
   }
 
+  int get _desiredGravityIntervalMs => _settings.speedScalingEnabled
+      ? _engine.currentGravityIntervalMs
+      : kBaseGravityIntervalMs;
+
   void _restartGravityTimer() {
     _gravityTimer?.cancel();
-    _activeGravityMs = _engine.currentGravityIntervalMs;
+    _activeGravityMs = _desiredGravityIntervalMs;
     _gravityTimer = Timer.periodic(
       Duration(milliseconds: _activeGravityMs),
       (_) => _onGravityTick(),
@@ -197,7 +204,7 @@ class _GameScreenState extends State<GameScreen>
             : 'Đã xóa toàn bộ khối $removed (giá trị thấp nhất)',
       );
     }
-    if (_engine.currentGravityIntervalMs != _activeGravityMs) {
+    if (_desiredGravityIntervalMs != _activeGravityMs) {
       _restartGravityTimer();
     }
     if (_engine.phase == GamePhase.gameOver || _engine.phase == GamePhase.won) {
@@ -283,6 +290,9 @@ class _GameScreenState extends State<GameScreen>
             bgmEnabled: next.bgmEnabled,
             sfxEnabled: next.sfxEnabled,
           );
+          if (_desiredGravityIntervalMs != _activeGravityMs) {
+            _restartGravityTimer();
+          }
         },
         onNewGame: _startNewGame,
       ),
