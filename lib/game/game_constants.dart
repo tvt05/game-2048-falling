@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-const int kGridCols = 5;
-const int kGridRows = 8;
+const int kGridCols = 6;
+const int kGridRows = 10;
 const int kWinTileValue = 2048;
 
 /// Milestone thresholds: reaching [key] for the first time eliminates all
