@@ -51,6 +51,47 @@ void main() {
       expect(engine.board[kGridRows - 2][0], 0);
       expect(engine.minSpawnValue, 4);
       expect(engine.triggeredMilestones.contains(512), isTrue);
+      expect(engine.lastEliminatedMilestone, 512);
+      expect(engine.lastEliminatedValue, 2);
+      expect(engine.lastEliminatedCells, contains(const CellPos(kGridRows - 1, 0)));
+    });
+
+    test('cascade merges into the newest dropped tile column', () {
+      final engine = GameEngine(random: Random(9));
+      // Col 0 has 4 at bottom and 8 above it.
+      // Player drops 4 in Col 1 -> merges with (7, 0)=4 into (7, 1)=8.
+      // Gravity drops (6, 0)=8 to (7, 0).
+      // Next cascade must merge (7, 0)=8 INTO (7, 1)=8, leaving 16 at Col 1!
+      engine.board[kGridRows - 1][0] = 4;
+      engine.board[kGridRows - 2][0] = 8;
+      engine.activeTile = ActiveTile(row: 0, col: 1, value: 4);
+
+      engine.hardDrop();
+
+      expect(engine.board[kGridRows - 1][1], 16);
+      expect(engine.board[kGridRows - 1][0], 0);
+    });
+
+    test('merges 3 blocks on line 2+ both directly and after cascade gravity', () {
+      final engine = GameEngine(random: Random(10));
+      // Line 1 (bottom): [16, 2, 16]
+      // Line 2 (kGridRows - 2): [8, 4, 8]
+      // Drop 4 into Col 1 -> merges with (line 2, col 1)=4 -> 8 -> falls to line 2
+      // -> must merge ALL THREE 8s on line 2 into (line 2, col 1) = 32!
+      engine.board[kGridRows - 1][0] = 16;
+      engine.board[kGridRows - 1][1] = 2;
+      engine.board[kGridRows - 1][2] = 16;
+      engine.board[kGridRows - 2][0] = 8;
+      engine.board[kGridRows - 2][1] = 4;
+      engine.board[kGridRows - 2][2] = 8;
+      engine.activeTile = ActiveTile(row: 0, col: 1, value: 4);
+
+      engine.hardDrop();
+
+      expect(engine.board[kGridRows - 2][1], 32);
+      expect(engine.board[kGridRows - 2][0], 0);
+      expect(engine.board[kGridRows - 2][2], 0);
+      expect(engine.board[kGridRows - 3][1], 0);
     });
 
     test('hammer deletes tile and triggers gravity + cascade', () {

@@ -54,7 +54,7 @@ class _GameScreenState extends State<GameScreen>
     _currentRunId = DateTime.now().millisecondsSinceEpoch.toString();
     _popController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 360),
+      duration: const Duration(milliseconds: 680),
     )..addListener(() {
         if (mounted) setState(() {});
       });
@@ -183,12 +183,18 @@ class _GameScreenState extends State<GameScreen>
       }
     }
 
-    if (_engine.lastMergedCells.isNotEmpty || _engine.lastPopups.isNotEmpty) {
+    if (_engine.lastMergedCells.isNotEmpty ||
+        _engine.lastPopups.isNotEmpty ||
+        _engine.lastEliminatedCells.isNotEmpty) {
       _popController.forward(from: 0.0);
     }
     if (_engine.lastEliminatedValue != null) {
+      final milestone = _engine.lastEliminatedMilestone;
+      final removed = _engine.lastEliminatedValue;
       _showMilestoneBanner(
-        'Đạt mốc mới! Đã xóa toàn bộ khối ${_engine.lastEliminatedValue}',
+        milestone != null
+            ? 'Đạt mốc $milestone! Đã xóa toàn bộ khối $removed (giá trị thấp nhất)'
+            : 'Đã xóa toàn bộ khối $removed (giá trị thấp nhất)',
       );
     }
     if (_engine.currentGravityIntervalMs != _activeGravityMs) {
@@ -203,7 +209,7 @@ class _GameScreenState extends State<GameScreen>
   void _showMilestoneBanner(String message) {
     _bannerTimer?.cancel();
     setState(() => _milestoneBanner = message);
-    _bannerTimer = Timer(const Duration(seconds: 3), () {
+    _bannerTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _milestoneBanner = null);
     });
   }
@@ -360,28 +366,7 @@ class _GameScreenState extends State<GameScreen>
               children: [
                 _buildHeader(),
                 const SizedBox(height: 8),
-                if (_milestoneBanner != null)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEDC22E),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      _milestoneBanner!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: kLightTextColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  )
-                else if (_engine.powerUpMode != PowerUpMode.none)
+                if (_engine.powerUpMode != PowerUpMode.none)
                   _buildPowerUpHintBanner(),
                 Expanded(
                   child: LayoutBuilder(
@@ -435,6 +420,57 @@ class _GameScreenState extends State<GameScreen>
                               ),
                             ),
                           ),
+                          if (_milestoneBanner != null)
+                            Positioned(
+                              top: 10,
+                              left: 12,
+                              right: 12,
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFD54F),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: const Color(0xFF8F7A66),
+                                      width: 2,
+                                    ),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x44000000),
+                                        blurRadius: 10,
+                                        offset: Offset(0, 4),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.auto_awesome_rounded,
+                                        color: Color(0xFF5D4037),
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          _milestoneBanner!,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            color: Color(0xFF3C3A32),
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
                           if (_engine.phase == GamePhase.paused ||
                               _engine.phase == GamePhase.won ||
                               _engine.phase == GamePhase.gameOver)

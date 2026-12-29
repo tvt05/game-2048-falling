@@ -125,9 +125,11 @@ class BoardPainter extends CustomPainter {
           burst.target.col,
         );
 
-        // Slide source tiles into target during first 40% of animation
-        if (popProgress < 0.40) {
-          final t = (popProgress / 0.40).clamp(0.0, 1.0);
+        // Slide source tiles into target during first 45% of animation
+        if (popProgress < 0.45) {
+          final t = Curves.easeOutCubic.transform(
+            (popProgress / 0.45).clamp(0.0, 1.0),
+          );
           for (final src in burst.sources) {
             final srcRect =
                 _cellRect(originX, originY, cellSize, gap, src.row, src.col);
@@ -137,15 +139,16 @@ class BoardPainter extends CustomPainter {
               lerped,
               burst.fromValue,
               cellSize,
-              scale: 1.0 - 0.25 * t,
+              scale: 1.0 - 0.22 * t,
               opacity: 1.0 - t,
             );
           }
         }
 
         // Expanding glowing ring around merged tile
-        final ringRadius = cellSize * (0.55 + 0.45 * popProgress);
-        final ringOpacity = (1.0 - popProgress).clamp(0.0, 1.0);
+        final ringT = Curves.easeOutCubic.transform(popProgress.clamp(0.0, 1.0));
+        final ringRadius = cellSize * (0.55 + 0.45 * ringT);
+        final ringOpacity = (1.0 - ringT).clamp(0.0, 1.0);
         final ringColor = tileStyleForValue(burst.toValue).background;
         canvas.drawCircle(
           targetRect.center,
@@ -153,7 +156,27 @@ class BoardPainter extends CustomPainter {
           Paint()
             ..color = ringColor.withValues(alpha: ringOpacity * 0.7)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 4.0 * (1.0 - popProgress * 0.6),
+            ..strokeWidth = 4.0 * (1.0 - ringT * 0.6),
+        );
+      }
+    }
+
+    // Layer 3.6: Eliminated lowest-value tiles fade-out animation
+    if (popProgress < 1.0 &&
+        engine.lastEliminatedValue != null &&
+        engine.lastEliminatedCells.isNotEmpty) {
+      final t = Curves.easeOutCubic.transform(popProgress.clamp(0.0, 1.0));
+      final elimVal = engine.lastEliminatedValue!;
+      for (final pos in engine.lastEliminatedCells) {
+        final rect =
+            _cellRect(originX, originY, cellSize, gap, pos.row, pos.col);
+        _drawTile(
+          canvas,
+          rect,
+          elimVal,
+          cellSize,
+          scale: 1.0 - 0.55 * t,
+          opacity: (1.0 - t).clamp(0.0, 1.0),
         );
       }
     }

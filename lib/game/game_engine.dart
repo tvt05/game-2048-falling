@@ -38,6 +38,7 @@ class GameEngine {
   List<FloatingPopup> lastPopups = <FloatingPopup>[];
   int lastMaxCombo = 0;
   int? lastEliminatedValue;
+  int? lastEliminatedMilestone;
 
   GameEngine({Random? random, int initialBestScore = 0})
       : _random = random ?? Random(),
@@ -89,6 +90,7 @@ class GameEngine {
     lastPopups = <FloatingPopup>[];
     lastMaxCombo = 0;
     lastEliminatedValue = null;
+    lastEliminatedMilestone = null;
   }
 
   int _rollSpawnValue() {
@@ -382,7 +384,7 @@ class GameEngine {
         );
 
         _checkMilestoneElimination(newValue);
-        _applyGravity();
+        currentPriority = _applyGravity(trackCell: mergeTarget);
         changed = true;
       }
 
@@ -401,7 +403,7 @@ class GameEngine {
     return null;
   }
 
-  /// Checks orthogonal neighbors (Down, Left, Right, Up) of (r, c).
+  /// Checks connected orthogonal neighbors of (r, c).
   /// If any share the same value, absorbs them into (r, c) and scales value by 2^k.
   CellPos? _tryMergeAt(int r, int c) {
     final value = board[r][c];
@@ -414,13 +416,23 @@ class GameEngine {
       [-1, 0], // Up
     ];
 
+    final origin = CellPos(r, c);
+    final queue = <CellPos>[origin];
+    final visited = <CellPos>{origin};
     final matches = <CellPos>[];
-    for (final d in dirs) {
-      final nr = r + d[0];
-      final nc = c + d[1];
-      if (nr >= 0 && nr < kGridRows && nc >= 0 && nc < kGridCols) {
-        if (board[nr][nc] == value) {
-          matches.add(CellPos(nr, nc));
+
+    while (queue.isNotEmpty) {
+      final curr = queue.removeAt(0);
+      for (final d in dirs) {
+        final nr = curr.row + d[0];
+        final nc = curr.col + d[1];
+        if (nr >= 0 && nr < kGridRows && nc >= 0 && nc < kGridCols) {
+          final next = CellPos(nr, nc);
+          if (!visited.contains(next) && board[nr][nc] == value) {
+            visited.add(next);
+            matches.add(next);
+            queue.add(next);
+          }
         }
       }
     }
@@ -450,6 +462,7 @@ class GameEngine {
 
     triggeredMilestones.add(createdValue);
     lastEliminatedValue = targetToEliminate;
+    lastEliminatedMilestone = createdValue;
 
     for (var r = 0; r < kGridRows; r++) {
       for (var c = 0; c < kGridCols; c++) {
@@ -469,7 +482,8 @@ class GameEngine {
     }
   }
 
-  void _applyGravity() {
+  CellPos? _applyGravity({CellPos? trackCell}) {
+    var tracked = trackCell;
     for (var c = 0; c < kGridCols; c++) {
       var writeRow = kGridRows - 1;
       for (var r = kGridRows - 1; r >= 0; r--) {
@@ -477,11 +491,15 @@ class GameEngine {
           if (writeRow != r) {
             board[writeRow][c] = board[r][c];
             board[r][c] = 0;
+            if (trackCell != null && trackCell.row == r && trackCell.col == c) {
+              tracked = CellPos(writeRow, c);
+            }
           }
           writeRow--;
         }
       }
     }
+    return tracked;
   }
 
   int get currentGravityIntervalMs => gravityIntervalMsFor(
