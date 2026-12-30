@@ -30,14 +30,31 @@ class _GameScreenState extends State<GameScreen>
 
   late final GameEngine _engine;
   late final AnimationController _popController;
+  late final AnimationController _moveController;
   final FocusNode _focusNode = FocusNode();
 
   Timer? _gravityTimer;
   Timer? _bannerTimer;
   String? _milestoneBanner;
+  bool _bannerIsEncouragement = false;
+  bool _encouragedThisDanger = false;
+  bool _isDropping = false;
   double _dragAccumX = 0.0;
   double _dragAccumY = 0.0;
   int _activeGravityMs = kBaseGravityIntervalMs;
+
+  double _startRow = 0.0;
+  double _startCol = (kGridCols ~/ 2).toDouble();
+  double _targetRow = 0.0;
+  double _targetCol = (kGridCols ~/ 2).toDouble();
+  double _visualRow = 0.0;
+  double _visualCol = (kGridCols ~/ 2).toDouble();
+
+  static const List<String> _encouragementMessages = <String>[
+    'Chỉ còn 1 ô trống! Cố lên, bạn sắp làm được rồi!',
+    'Đừng bỏ cuộc! Chỉ 1 nước đi nữa thôi!',
+    'Cố lên nào! Cơ hội lật kèo ngay đây!',
+  ];
 
   GameSettings _settings = const GameSettings();
   List<HighScoreEntry> _highScores = const <HighScoreEntry>[];
@@ -54,10 +71,21 @@ class _GameScreenState extends State<GameScreen>
     _currentRunId = DateTime.now().millisecondsSinceEpoch.toString();
     _popController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 680),
+      duration: const Duration(milliseconds: 960),
     )..addListener(() {
         if (mounted) setState(() {});
       });
+    _moveController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+    )..addListener(() {
+        final curve = _isDropping ? Curves.easeInQuad : Curves.easeOutCubic;
+        final t = curve.transform(_moveController.value);
+        _visualRow = _startRow + (_targetRow - _startRow) * t;
+        _visualCol = _startCol + (_targetCol - _startCol) * t;
+        if (mounted) setState(() {});
+      });
+    _syncVisualToActiveTile();
 
     _loadPersistedState();
     _restartGravityTimer();
@@ -69,6 +97,7 @@ class _GameScreenState extends State<GameScreen>
     _gravityTimer?.cancel();
     _bannerTimer?.cancel();
     _popController.dispose();
+    _moveController.dispose();
     _focusNode.dispose();
     _audioService.dispose();
     super.dispose();
@@ -132,9 +161,39 @@ class _GameScreenState extends State<GameScreen>
     });
   }
 
-  int get _desiredGravityIntervalMs => _settings.speedScalingEnabled
-      ? _engine.currentGravityIntervalMs
-      : kBaseGravityIntervalMs;
+  int get _desiredGravityIntervalMs {
+    if (_settings.hardModeEnabled) {
+      return _engine.gravityIntervalMs(hardMode: true);
+    }
+    return _settings.speedScalingEnabled
+        ? _engine.currentGravityIntervalMs
+        : kBaseGravityIntervalMs;
+  }
+
+  void _syncVisualToActiveTile() {
+    final active = _engine.activeTile;
+    if (active == null) return;
+    _startRow = active.row.toDouble();
+    _startCol = active.col.toDouble();
+    _targetRow = _startRow;
+    _targetCol = _startCol;
+    _visualRow = _startRow;
+    _visualCol = _startCol;
+    _moveController.value = 1.0;
+  }
+
+  void _animateToActiveTile({
+    Duration duration = const Duration(milliseconds: 220),
+  }) {
+    final active = _engine.activeTile;
+    if (active == null) return;
+    _startRow = _visualRow;
+    _startCol = _visualCol;
+    _targetRow = active.row.toDouble();
+    _targetCol = active.col.toDouble();
+    _moveController.duration = duration;
+    _moveController.forward(from: 0.0);
+  }
 
   void _restartGravityTimer() {
     _gravityTimer?.cancel();
@@ -146,15 +205,17 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _onGravityTick() {
-    if (_engine.phase != GamePhase.falling ||
+    if (_isDropping ||
+        _engine.phase != GamePhase.falling ||
         _engine.powerUpMode != PowerUpMode.none) {
       return;
     }
     final landed = _engine.tickGravity();
     if (landed) {
       _afterResolution();
+      _syncVisualToActiveTile();
     } else {
-      setState(() {});
+      _animateToActiveTile(duration: const Duration(milliseconds: 250));
     }
   }
 
@@ -198,11 +259,23 @@ class _GameScreenState extends State<GameScreen>
     if (_engine.lastEliminatedValue != null) {
       final milestone = _engine.lastEliminatedMilestone;
       final removed = _engine.lastEliminatedValue;
-      _showMilestoneBanner(
+      _showBanner(
         milestone != null
             ? 'Đạt mốc $milestone! Đã xóa toàn bộ khối $removed (giá trị thấp nhất)'
             : 'Đã xóa toàn bộ khối $removed (giá trị thấp nhất)',
       );
+    } else {
+      final emptyCount = _engine.emptyCellCount;
+      if (emptyCount == 1 && _engine.phase == GamePhase.falling) {
+        if (!_encouragedThisDanger) {
+          _encouragedThisDanger = true;
+          final msg = _encouragementMessages[
+              Random().nextInt(_encouragementMessages.length)];
+          _showBanner(msg, isEncouragement: true);
+        }
+      } else if (emptyCount > 1) {
+        _encouragedThisDanger = false;
+      }
     }
     if (_desiredGravityIntervalMs != _activeGravityMs) {
       _restartGravityTimer();
@@ -213,17 +286,40 @@ class _GameScreenState extends State<GameScreen>
     setState(() {});
   }
 
-  void _showMilestoneBanner(String message) {
+  void _showBanner(String message, {bool isEncouragement = false}) {
     _bannerTimer?.cancel();
-    setState(() => _milestoneBanner = message);
+    setState(() {
+      _milestoneBanner = message;
+      _bannerIsEncouragement = isEncouragement;
+    });
     _bannerTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _milestoneBanner = null);
     });
   }
 
-  void _handleHardDrop() {
+  Future<void> _handleHardDrop() async {
+    if (_isDropping ||
+        _engine.phase != GamePhase.falling ||
+        _engine.powerUpMode != PowerUpMode.none ||
+        _engine.activeTile == null) {
+      return;
+    }
+    final gRow = _engine.ghostRow().toDouble();
+    final active = _engine.activeTile!;
+    if (gRow > _visualRow) {
+      _isDropping = true;
+      _startRow = _visualRow;
+      _startCol = _visualCol;
+      _targetRow = gRow;
+      _targetCol = active.col.toDouble();
+      _moveController.duration = const Duration(milliseconds: 210);
+      await _moveController.forward(from: 0.0);
+      if (!mounted) return;
+      _isDropping = false;
+    }
     _engine.hardDrop();
     _afterResolution();
+    _syncVisualToActiveTile();
   }
 
   Future<void> _startNewGame() async {
@@ -235,7 +331,11 @@ class _GameScreenState extends State<GameScreen>
       _currentRunId = DateTime.now().millisecondsSinceEpoch.toString();
       _initialBestBeforeRun = _engine.bestScore;
       _isNewBestThisRun = false;
+      _encouragedThisDanger = false;
+      _milestoneBanner = null;
+      _isDropping = false;
       _engine.newGame();
+      _syncVisualToActiveTile();
       _restartGravityTimer();
     });
   }
@@ -303,13 +403,17 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _handleKeyEvent(KeyEvent event) {
-    if (event is! KeyDownEvent) return;
+    if (event is! KeyDownEvent || _isDropping) return;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyA) {
-      setState(() => _engine.moveHorizontal(-1));
+      if (_engine.moveHorizontal(-1)) {
+        _animateToActiveTile(duration: const Duration(milliseconds: 140));
+      }
     } else if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.keyD) {
-      setState(() => _engine.moveHorizontal(1));
+      if (_engine.moveHorizontal(1)) {
+        _animateToActiveTile(duration: const Duration(milliseconds: 140));
+      }
     } else if (key == LogicalKeyboardKey.arrowDown ||
         key == LogicalKeyboardKey.keyS) {
       _onGravityTick();
@@ -321,6 +425,7 @@ class _GameScreenState extends State<GameScreen>
   }
 
   void _handleBoardTap(TapUpDetails details, BoxConstraints constraints) {
+    if (_isDropping) return;
     final boardW = constraints.maxWidth;
     final boardH = constraints.maxHeight;
     const padding = 10.0;
@@ -350,6 +455,7 @@ class _GameScreenState extends State<GameScreen>
 
     if (_engine.phase == GamePhase.falling) {
       _engine.moveToColumn(col);
+      _visualCol = _engine.activeTile?.col.toDouble() ?? _visualCol;
       _handleHardDrop();
     }
   }
@@ -391,7 +497,8 @@ class _GameScreenState extends State<GameScreen>
                               _dragAccumY = 0;
                             },
                             onPanUpdate: (details) {
-                              if (_engine.powerUpMode != PowerUpMode.none) {
+                              if (_isDropping ||
+                                  _engine.powerUpMode != PowerUpMode.none) {
                                 return;
                               }
                               _dragAccumX += details.delta.dx;
@@ -401,7 +508,11 @@ class _GameScreenState extends State<GameScreen>
                               if (_dragAccumX.abs() >= stepThreshold) {
                                 final dir = _dragAccumX > 0 ? 1 : -1;
                                 _dragAccumX = 0;
-                                setState(() => _engine.moveHorizontal(dir));
+                                if (_engine.moveHorizontal(dir)) {
+                                  _animateToActiveTile(
+                                    duration: const Duration(milliseconds: 140),
+                                  );
+                                }
                               }
                               if (_dragAccumY >= stepThreshold) {
                                 _dragAccumY = 0;
@@ -409,7 +520,8 @@ class _GameScreenState extends State<GameScreen>
                               }
                             },
                             onVerticalDragEnd: (details) {
-                              if (_engine.powerUpMode != PowerUpMode.none) {
+                              if (_isDropping ||
+                                  _engine.powerUpMode != PowerUpMode.none) {
                                 return;
                               }
                               if ((details.primaryVelocity ?? 0) > 650) {
@@ -427,6 +539,8 @@ class _GameScreenState extends State<GameScreen>
                                     ? _popController.value
                                     : 1.0,
                                 shakeOffset: shakeOffset,
+                                activeDisplayRow: _visualRow,
+                                activeDisplayCol: _visualCol,
                               ),
                             ),
                           ),
@@ -442,10 +556,14 @@ class _GameScreenState extends State<GameScreen>
                                     vertical: 10,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFFFFD54F),
+                                    color: _bannerIsEncouragement
+                                        ? const Color(0xFF00A896)
+                                        : const Color(0xFFFFD54F),
                                     borderRadius: BorderRadius.circular(12),
                                     border: Border.all(
-                                      color: const Color(0xFF8F7A66),
+                                      color: _bannerIsEncouragement
+                                          ? const Color(0xFF028090)
+                                          : const Color(0xFF8F7A66),
                                       width: 2,
                                     ),
                                     boxShadow: const [
@@ -459,9 +577,13 @@ class _GameScreenState extends State<GameScreen>
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      const Icon(
-                                        Icons.auto_awesome_rounded,
-                                        color: Color(0xFF5D4037),
+                                      Icon(
+                                        _bannerIsEncouragement
+                                            ? Icons.local_fire_department_rounded
+                                            : Icons.auto_awesome_rounded,
+                                        color: _bannerIsEncouragement
+                                            ? Colors.white
+                                            : const Color(0xFF5D4037),
                                         size: 20,
                                       ),
                                       const SizedBox(width: 8),
@@ -469,8 +591,10 @@ class _GameScreenState extends State<GameScreen>
                                         child: Text(
                                           _milestoneBanner!,
                                           textAlign: TextAlign.center,
-                                          style: const TextStyle(
-                                            color: Color(0xFF3C3A32),
+                                          style: TextStyle(
+                                            color: _bannerIsEncouragement
+                                                ? Colors.white
+                                                : const Color(0xFF3C3A32),
                                             fontSize: 13,
                                             fontWeight: FontWeight.w800,
                                           ),
@@ -506,19 +630,45 @@ class _GameScreenState extends State<GameScreen>
       children: [
         Row(
           children: [
-            const Column(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '2048 DROP',
-                  style: TextStyle(
-                    color: kDarkTextColor,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.5,
-                  ),
+                Row(
+                  children: [
+                    const Text(
+                      '2048 DROP',
+                      style: TextStyle(
+                        color: kDarkTextColor,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    if (_settings.hardModeEnabled) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE63946),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'HARD',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-                Text(
+                const Text(
                   'Xếp hình & Gộp số',
                   style: TextStyle(
                     color: Color(0xFF8F7A66),
@@ -598,7 +748,7 @@ class _GameScreenState extends State<GameScreen>
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          '${_engine.nextValue}',
+                          formatTileValue(_engine.nextValue),
                           style: TextStyle(
                             color: nextStyle.text,
                             fontSize: 14 * nextStyle.fontScale,
@@ -734,6 +884,7 @@ class _GameScreenState extends State<GameScreen>
             onTap: () {
               if (_engine.undo()) {
                 _audioService.playPowerUp();
+                _syncVisualToActiveTile();
                 setState(() {});
               }
             },
@@ -970,7 +1121,12 @@ class _GameScreenState extends State<GameScreen>
                 ),
               if (_engine.phase == GamePhase.gameOver && _engine.canUndo)
                 ElevatedButton(
-                  onPressed: () => setState(() => _engine.undo()),
+                  onPressed: () {
+                    setState(() {
+                      _engine.undo();
+                      _syncVisualToActiveTile();
+                    });
+                  },
                   child: const Text('Undo'),
                 ),
               if (isPaused)

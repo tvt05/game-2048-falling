@@ -35,6 +35,7 @@ class GameEngine {
   Set<CellPos> lastMergedCells = <CellPos>{};
   List<MergeBurst> lastMergeBursts = <MergeBurst>[];
   Set<CellPos> lastEliminatedCells = <CellPos>{};
+  List<TileFall> lastTileFalls = <TileFall>[];
   List<FloatingPopup> lastPopups = <FloatingPopup>[];
   int lastMaxCombo = 0;
   int? lastEliminatedValue;
@@ -87,6 +88,7 @@ class GameEngine {
     lastMergedCells = <CellPos>{};
     lastMergeBursts = <MergeBurst>[];
     lastEliminatedCells = <CellPos>{};
+    lastTileFalls = <TileFall>[];
     lastPopups = <FloatingPopup>[];
     lastMaxCombo = 0;
     lastEliminatedValue = null;
@@ -491,6 +493,21 @@ class GameEngine {
           if (writeRow != r) {
             board[writeRow][c] = board[r][c];
             board[r][c] = 0;
+            final existingIdx = lastTileFalls.indexWhere(
+              (f) => f.col == c && f.toRow == r,
+            );
+            if (existingIdx != -1) {
+              final prev = lastTileFalls[existingIdx];
+              lastTileFalls[existingIdx] = TileFall(
+                col: c,
+                fromRow: prev.fromRow,
+                toRow: writeRow,
+              );
+            } else {
+              lastTileFalls.add(
+                TileFall(col: c, fromRow: r, toRow: writeRow),
+              );
+            }
             if (trackCell != null && trackCell.row == r && trackCell.col == c) {
               tracked = CellPos(writeRow, c);
             }
@@ -502,10 +519,23 @@ class GameEngine {
     return tracked;
   }
 
-  int get currentGravityIntervalMs => gravityIntervalMsFor(
+  int get emptyCellCount {
+    var count = 0;
+    for (var r = 0; r < kGridRows; r++) {
+      for (var c = 0; c < kGridCols; c++) {
+        if (board[r][c] == 0) count++;
+      }
+    }
+    return count;
+  }
+
+  int gravityIntervalMs({bool hardMode = false}) => gravityIntervalMsFor(
         level: level,
         highestTile: highestTile,
+        hardMode: hardMode,
       );
+
+  int get currentGravityIntervalMs => gravityIntervalMs();
 
   void _updateProgression() {
     var maxVal = 2;

@@ -8,11 +8,15 @@ class BoardPainter extends CustomPainter {
   final GameEngine engine;
   final double popProgress; // 0.0 -> 1.0
   final double shakeOffset;
+  final double? activeDisplayRow;
+  final double? activeDisplayCol;
 
   BoardPainter({
     required this.engine,
     required this.popProgress,
     this.shakeOffset = 0.0,
+    this.activeDisplayRow,
+    this.activeDisplayCol,
   });
 
   @override
@@ -81,21 +85,39 @@ class BoardPainter extends CustomPainter {
     }
 
     // Layer 3: Settled tiles
+    final fallT = popProgress < 0.55
+        ? Curves.easeOutCubic.transform((popProgress / 0.55).clamp(0.0, 1.0))
+        : 1.0;
+
     for (var r = 0; r < kGridRows; r++) {
       for (var c = 0; c < kGridCols; c++) {
         final val = engine.board[r][c];
         if (val == 0) continue;
-        final rect = _cellRect(originX, originY, cellSize, gap, r, c);
+
+        double drawRow = r.toDouble();
+        if (fallT < 1.0 && engine.lastTileFalls.isNotEmpty) {
+          for (final fall in engine.lastTileFalls) {
+            if (fall.col == c && fall.toRow == r) {
+              drawRow = fall.fromRow + (fall.toRow - fall.fromRow) * fallT;
+              break;
+            }
+          }
+        }
+
+        final rect = _cellRect(originX, originY, cellSize, gap, drawRow, c);
         final pos = CellPos(r, c);
         final isMerged = engine.lastMergedCells.contains(pos);
         final isSwapSelected = engine.swapFirstSelection == pos;
 
         var scale = 1.0;
         if (isMerged && popProgress < 1.0) {
-          // Punchy pop: 1.0 -> 1.32 -> 1.0
-          scale = popProgress < 0.38
-              ? 1.0 + 0.32 * (popProgress / 0.38)
-              : 1.32 - 0.32 * ((popProgress - 0.38) / 0.62);
+          // Smooth punchy pop: 1.0 -> 1.28 -> 1.0
+          scale = popProgress < 0.45
+              ? 1.0 + 0.28 * Curves.easeOutCubic.transform(popProgress / 0.45)
+              : 1.28 -
+                  0.28 *
+                      Curves.easeInOutCubic
+                          .transform((popProgress - 0.45) / 0.55);
         }
 
         _drawTile(
@@ -125,10 +147,10 @@ class BoardPainter extends CustomPainter {
           burst.target.col,
         );
 
-        // Slide source tiles into target during first 45% of animation
-        if (popProgress < 0.45) {
-          final t = Curves.easeOutCubic.transform(
-            (popProgress / 0.45).clamp(0.0, 1.0),
+        // Slide source tiles into target during first 55% of animation
+        if (popProgress < 0.55) {
+          final t = Curves.easeInOutCubic.transform(
+            (popProgress / 0.55).clamp(0.0, 1.0),
           );
           for (final src in burst.sources) {
             final srcRect =
@@ -139,7 +161,7 @@ class BoardPainter extends CustomPainter {
               lerped,
               burst.fromValue,
               cellSize,
-              scale: 1.0 - 0.22 * t,
+              scale: 1.0 - 0.20 * t,
               opacity: 1.0 - t,
             );
           }
@@ -183,8 +205,10 @@ class BoardPainter extends CustomPainter {
 
     // Layer 4: Active falling tile
     if (active != null && engine.phase != GamePhase.gameOver) {
+      final drawRow = activeDisplayRow ?? active.row.toDouble();
+      final drawCol = activeDisplayCol ?? active.col.toDouble();
       final rect =
-          _cellRect(originX, originY, cellSize, gap, active.row, active.col);
+          _cellRect(originX, originY, cellSize, gap, drawRow, drawCol);
       _drawTile(canvas, rect, active.value, cellSize);
     }
 
@@ -227,8 +251,8 @@ class BoardPainter extends CustomPainter {
     double originY,
     double cellSize,
     double gap,
-    int row,
-    int col,
+    num row,
+    num col,
   ) {
     final x = originX + col * (cellSize + gap);
     final y = originY + row * (cellSize + gap);
@@ -272,7 +296,7 @@ class BoardPainter extends CustomPainter {
     final fontSize = cellSize * 0.42 * style.fontScale;
     final tp = TextPainter(
       text: TextSpan(
-        text: '$value',
+        text: formatTileValue(value),
         style: TextStyle(
           color: style.text.withValues(alpha: opacity),
           fontSize: fontSize,

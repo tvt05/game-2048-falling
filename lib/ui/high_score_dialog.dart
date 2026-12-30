@@ -154,7 +154,7 @@ class HighScoreDialog extends StatelessWidget {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              '$bestTile',
+                              formatTileValue(bestTile),
                               style: TextStyle(
                                 color: bestTileStyle.text,
                                 fontSize: 16,
@@ -271,7 +271,7 @@ class HighScoreDialog extends StatelessWidget {
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
-                                    '${entry.highestTile}',
+                                    formatTileValue(entry.highestTile),
                                     style: TextStyle(
                                       color: tileStyle.text,
                                       fontWeight: FontWeight.w900,

@@ -70,12 +70,14 @@ void main() {
       expect(defaults.bgmEnabled, isTrue);
       expect(defaults.sfxEnabled, isTrue);
       expect(defaults.speedScalingEnabled, isTrue);
+      expect(defaults.hardModeEnabled, isFalse);
 
       await service.save(
         defaults.copyWith(
           vibrationEnabled: false,
           bgmEnabled: false,
           speedScalingEnabled: false,
+          hardModeEnabled: true,
         ),
       );
       final reloaded = await service.load();
@@ -84,6 +86,7 @@ void main() {
       expect(reloaded.bgmEnabled, isFalse);
       expect(reloaded.sfxEnabled, isTrue);
       expect(reloaded.speedScalingEnabled, isFalse);
+      expect(reloaded.hardModeEnabled, isTrue);
     });
   });
 }

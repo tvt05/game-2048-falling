@@ -140,5 +140,39 @@ void main() {
       expect(atLevel2, lessThan(kBaseGravityIntervalMs));
       expect(atHighTier, greaterThanOrEqualTo(kMinGravityIntervalMs));
     });
+
+    test('hard mode speeds up faster per level and formats large values', () {
+      final normalLv3 = gravityIntervalMsFor(level: 3, highestTile: 64);
+      final hardLv3 = gravityIntervalMsFor(
+        level: 3,
+        highestTile: 64,
+        hardMode: true,
+      );
+      final hardLv5 = gravityIntervalMsFor(
+        level: 5,
+        highestTile: 64,
+        hardMode: true,
+      );
+
+      expect(hardLv3, lessThan(normalLv3));
+      expect(hardLv5, lessThan(hardLv3));
+      expect(formatTileValue(512), '512');
+      expect(formatTileValue(1024), '1K');
+      expect(formatTileValue(2048), '2K');
+      expect(formatTileValue(4096), '4K');
+      expect(formatTileValue(1048576), '1M');
+    });
+
+    test('emptyCellCount detects when only 1 empty cell remains', () {
+      final engine = GameEngine(random: Random(12));
+      for (var r = 0; r < kGridRows; r++) {
+        for (var c = 0; c < kGridCols; c++) {
+          engine.board[r][c] = 2;
+        }
+      }
+      engine.board[0][0] = 0;
+
+      expect(engine.emptyCellCount, 1);
+    });
   });
 }

@@ -115,6 +115,16 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 onChanged: (v) =>
                     _update(_settings.copyWith(speedScalingEnabled: v)),
               ),
+              const SizedBox(height: 10),
+              _buildToggleTile(
+                icon: Icons.local_fire_department_rounded,
+                iconBg: const Color(0xFFE63946),
+                title: 'Chế độ khó (Hard Mode)',
+                subtitle: 'Tăng mạnh tốc độ rơi của khối sau mỗi level',
+                value: _settings.hardModeEnabled,
+                onChanged: (v) =>
+                    _update(_settings.copyWith(hardModeEnabled: v)),
+              ),
               const SizedBox(height: 16),
               Row(
                 children: [

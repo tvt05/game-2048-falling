@@ -70,6 +70,18 @@ class MergeBurst {
   });
 }
 
+class TileFall {
+  final int col;
+  final int fromRow;
+  final int toRow;
+
+  const TileFall({
+    required this.col,
+    required this.fromRow,
+    required this.toRow,
+  });
+}
+
 class GameSnapshot {
   final List<List<int>> board;
   final int score;
